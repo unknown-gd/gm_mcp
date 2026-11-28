@@ -305,6 +305,41 @@ bool Bridge::running() const {
     return running_;
 }
 
+void Bridge::get_endpoint(std::string &host, std::uint16_t &port) const {
+    {
+        std::lock_guard<std::mutex> lock(lifecycle_mutex_);
+        if (running_) {
+            host = bind_host_;
+            port = bind_port_;
+            return;
+        }
+    }
+
+    Realm realm;
+    {
+        std::lock_guard<std::mutex> lock(status_mutex_);
+        realm = realm_;
+    }
+
+    host = std::string(kDefaultBindHost);
+    if (const char *env_host = std::getenv("GM_MCP_HOST")) {
+        if (env_host[0] != '\0') {
+            host = env_host;
+        }
+    }
+    port = resolve_bind_port(realm);
+}
+
+void Bridge::set_realm(Realm realm) {
+    std::lock_guard<std::mutex> lock(status_mutex_);
+    realm_ = realm;
+}
+
+Realm Bridge::realm() const {
+    std::lock_guard<std::mutex> lock(status_mutex_);
+    return realm_;
+}
+
 void Bridge::set_status(bool connected, std::string message) {
     std::lock_guard<std::mutex> lock(status_mutex_);
     connected_ = connected;
@@ -532,7 +567,7 @@ Result Bridge::queue_screenshot_and_wait(Command command, Clock::duration timeou
 std::optional<std::string> Bridge::validate_exec(const BridgeRequest &request,
                                                  Command &out) const {
     if (!request.state) {
-        return std::string("state must be 'server' or 'client'.");
+        return std::string("state must be 'server', 'client', or 'menu'.");
     }
     if (!request.code) {
         return std::string("code must not be missing.");
@@ -549,9 +584,15 @@ std::optional<std::string> Bridge::validate_exec(const BridgeRequest &request,
 
     const bool return_result = request.return_result.value_or(false);
 
-    if (state == "server") {
+    if (state == "server" || state == "menu") {
         if (request.target) {
             return std::string("target is only valid for client execution.");
+        }
+        if (state == "menu" && realm() != Realm::Menu) {
+            return std::string("menu execution requires the menu bridge.");
+        }
+        if (state == "server" && realm() == Realm::Menu) {
+            return std::string("server execution is not available on the menu bridge.");
         }
         out = Command{
             kActionExecLua,
@@ -568,6 +609,9 @@ std::optional<std::string> Bridge::validate_exec(const BridgeRequest &request,
     }
 
     if (state == "client") {
+        if (realm() != Realm::Server) {
+            return std::string("client execution requires the server bridge.");
+        }
         if (!request.target) {
             return std::string("target is required for client execution.");
         }
@@ -595,7 +639,7 @@ std::optional<std::string> Bridge::validate_exec(const BridgeRequest &request,
         return std::nullopt;
     }
 
-    return std::string("state must be 'server' or 'client'.");
+    return std::string("state must be 'server', 'client', or 'menu'.");
 }
 
 Command Bridge::make_players_command() const {
@@ -691,7 +735,7 @@ std::string Bridge::handle_request(BridgeRequest request) {
     if (request.action == kActionStatus) {
         queue_command(Command{
             kToolStatus,
-            "server",
+            realm_name(realm()),
             "status",
             std::nullopt,
             std::nullopt,
@@ -703,7 +747,7 @@ std::string Bridge::handle_request(BridgeRequest request) {
         bool connected = false;
         std::string message;
         get_status(connected, message);
-        return status_response(connected, message);
+        return status_response(connected, message, realm());
     }
 
     if (request.action == kActionExecLua) {
@@ -714,18 +758,26 @@ std::string Bridge::handle_request(BridgeRequest request) {
         if (command.return_result) {
             return queue_exec_and_wait(std::move(command), kExecTimeout);
         }
-        const char *message = command.state == "server"
-                                  ? "Lua code queued for server execution."
-                                  : "Lua code queued for client execution.";
+        const char *message = command.state == "menu"
+                                  ? "Lua code queued for menu execution."
+                                  : command.state == "server"
+                                        ? "Lua code queued for server execution."
+                                        : "Lua code queued for client execution.";
         queue_command(std::move(command));
         return command_response(true, message);
     }
 
     if (request.action == kActionPlayers) {
+        if (realm() != Realm::Server) {
+            return command_response(false, "gmod_players is only available on the server bridge.");
+        }
         return queue_exec_and_wait(make_players_command(), kExecTimeout);
     }
 
     if (request.action == kActionEntities) {
+        if (realm() != Realm::Server) {
+            return command_response(false, "gmod_entities is only available on the server bridge.");
+        }
         Command command;
         if (auto error = validate_entities(request, command)) {
             return command_response(false, *error);
@@ -753,6 +805,12 @@ std::string Bridge::handle_line(std::string_view line) {
 }
 
 Result Bridge::handle_screenshot(const BridgeRequest &request) {
+    if (realm() != Realm::Server) {
+        Result result;
+        result.ok = false;
+        result.payload = "screenshot is only available on the server bridge.";
+        return result;
+    }
     Command command;
     if (auto error = validate_screenshot(request, command)) {
         Result result;

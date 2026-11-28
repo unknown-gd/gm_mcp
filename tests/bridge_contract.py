@@ -70,9 +70,79 @@ def test_auth() -> None:
         assert denied.get("ok") is False, denied
         ok = json.loads(exchange(port, {"action": "status", "token": token}))
         assert ok.get("connected") is True, ok
+        assert ok.get("realm") == "server", ok
     finally:
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=5)
+
+
+def test_stop_then_restart_listens_again() -> None:
+    """Bridge listen lifecycle: stop releases the port; start can bind again."""
+    port = 17956
+    first = subprocess.Popen(
+        [str(HARNESS), "--port", str(port)],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        wait_ready(first)
+        assert json.loads(exchange(port, {"action": "status"})).get("connected") is True
+    finally:
+        first.send_signal(signal.SIGTERM)
+        first.wait(timeout=5)
+
+    # Port must be free for a second listener (stand-in for mcp.stop → mcp.start).
+    second = subprocess.Popen(
+        [str(HARNESS), "--port", str(port), "--realm", "menu"],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        wait_ready(second)
+        status = json.loads(exchange(port, {"action": "status"}))
+        assert status.get("connected") is True, status
+        assert status.get("realm") == "menu", status
+    finally:
+        second.send_signal(signal.SIGTERM)
+        second.wait(timeout=5)
+
+
+def test_menu_and_server_bridges_active_together() -> None:
+    """Two harnesses (stand-ins for gmsv_/gmcl_) listen on distinct ports at once."""
+    server_port = 17954
+    menu_port = 17955
+    server = subprocess.Popen(
+        [str(HARNESS), "--port", str(server_port), "--realm", "server"],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    menu = subprocess.Popen(
+        [str(HARNESS), "--port", str(menu_port), "--realm", "menu"],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        wait_ready(server)
+        wait_ready(menu)
+        server_status = json.loads(exchange(server_port, {"action": "status"}))
+        menu_status = json.loads(exchange(menu_port, {"action": "status"}))
+        assert server_status.get("connected") is True, server_status
+        assert server_status.get("realm") == "server", server_status
+        assert menu_status.get("connected") is True, menu_status
+        assert menu_status.get("realm") == "menu", menu_status
+    finally:
+        server.send_signal(signal.SIGTERM)
+        menu.send_signal(signal.SIGTERM)
+        server.wait(timeout=5)
+        menu.wait(timeout=5)
 
 
 def test_auth_optional_when_unset() -> None:
@@ -147,6 +217,10 @@ def main() -> int:
     print("ok: auth optional when token unset")
     test_nonblocking_accept()
     print("ok: accept stays free during waiting exec")
+    test_stop_then_restart_listens_again()
+    print("ok: stop then restart listens again")
+    test_menu_and_server_bridges_active_together()
+    print("ok: menu and server bridges active together")
     return 0
 
 

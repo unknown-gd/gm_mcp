@@ -237,6 +237,7 @@ bool LuaAPI::load() {
         bind(lib, "lua_createtable", lua_createtable, error_) &&
         bind(lib, "lua_settable", lua_settable, error_) &&
         bind(lib, "lua_setfield", lua_setfield, error_) &&
+        bind(lib, "lua_getfield", lua_getfield, error_) &&
         bind(lib, "lua_type", lua_type, error_) &&
         bind(lib, "lua_toboolean", lua_toboolean, error_) &&
         bind(lib, "lua_tonumber", lua_tonumber, error_) &&
@@ -272,6 +273,7 @@ void LuaAPI::unload() {
     lua_createtable = nullptr;
     lua_settable = nullptr;
     lua_setfield = nullptr;
+    lua_getfield = nullptr;
     lua_type = nullptr;
     lua_toboolean = nullptr;
     lua_tonumber = nullptr;

@@ -35,12 +35,12 @@
           installPhase = ''
             runHook preInstall
             mkdir -p $out/lib
-            cp -v gmsv_mcp_*.dll $out/lib/
+            cp -v gmsv_mcp_*.dll gmcl_mcp_*.dll $out/lib/
             runHook postInstall
           '';
 
           meta = with lib; {
-            description = "MCP bridge binary module for Garry's Mod (server-only)";
+            description = "MCP bridge binary modules for Garry's Mod (gmsv_ + gmcl_)";
             license = licenses.gpl3Plus;
             platforms = metaPlatforms;
           };
@@ -74,7 +74,7 @@
               linux32
             ];
             meta = {
-              description = "gm_mcp GMod modules (gmsv_mcp, linux32 + linux64)";
+              description = "gm_mcp GMod modules (gmsv_mcp + gmcl_mcp, linux32 + linux64)";
             };
           };
         in

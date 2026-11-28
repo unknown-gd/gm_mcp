@@ -117,14 +117,86 @@ int lua_get_status(lua_State *L) {
     state.set_field(-2, "connected");
     state.push_string(message);
     state.set_field(-2, "message");
+    state.push_string(mcp::realm_name(mcp::Bridge::instance().realm()));
+    state.set_field(-2, "realm");
     return 1;
 }
 
-int lua_shutdown(lua_State *L) {
-    (void)L;
+bool read_global_bool(LuaState &state, const char *name) {
+    state.get_global(name);
+    const bool value = state.to_boolean(-1);
+    state.pop();
+    return value;
+}
+
+mcp::Realm realm_from_lua(LuaState &state) {
+    return mcp::detect_realm(read_global_bool(state, "MENU"),
+                             read_global_bool(state, "SERVER"),
+                             read_global_bool(state, "CLIENT"));
+}
+
+std::string env_or(const char *name, std::string fallback) {
+    if (const char *value = std::getenv(name)) {
+        if (value[0] != '\0') {
+            return value;
+        }
+    }
+    return fallback;
+}
+
+void stop_bridge() {
     mcp::Bridge::instance().stop();
     mcp::Bridge::instance().clear_commands();
     mcp::Bridge::instance().fail_pending(mcp::kDefaultStatusMessage);
+}
+
+int lua_start(lua_State *L) {
+    LuaState state(L);
+    auto &bridge = mcp::Bridge::instance();
+
+    // Refresh realm in case the host calls start after open.
+    bridge.set_realm(realm_from_lua(state));
+
+    std::string host = env_or("GM_MCP_HOST", std::string(mcp::kDefaultBindHost));
+    std::uint16_t port = mcp::resolve_bind_port(bridge.realm());
+
+    const int top = state.get_top();
+    if (top >= 1 && !state.is_nil(1)) {
+        host = check_string_arg(state, 1, "start");
+    }
+    if (top >= 2 && !state.is_nil(2)) {
+        if (state.type(2) != LUA_TNUMBER) {
+            raise_message(state, "mcp.start: argument #2 must be a number (port)");
+        }
+        const double value = lua_api().lua_tonumber(L, 2);
+        if (value < 1.0 || value > 65535.0 || value != static_cast<double>(static_cast<int>(value))) {
+            raise_message(state, "mcp.start: port must be an integer 1..65535");
+        }
+        port = static_cast<std::uint16_t>(value);
+    }
+
+    if (bridge.running()) {
+        state.push_boolean(true);
+        return 1;
+    }
+
+    const bool ok = bridge.start(host, port);
+    if (!ok) {
+        std::fprintf(stderr, "mcp: failed to start %s bridge on %s:%u\n",
+                     mcp::realm_name(bridge.realm()), host.c_str(),
+                     static_cast<unsigned>(port));
+    } else {
+        std::fprintf(stderr, "mcp: %s bridge listening on %s:%u\n",
+                     mcp::realm_name(bridge.realm()), host.c_str(),
+                     static_cast<unsigned>(port));
+    }
+    state.push_boolean(ok);
+    return 1;
+}
+
+int lua_stop(lua_State *L) {
+    (void)L;
+    stop_bridge();
     return 0;
 }
 
@@ -132,6 +204,16 @@ int lua_running(lua_State *L) {
     LuaState state(L);
     state.push_boolean(mcp::Bridge::instance().running());
     return 1;
+}
+
+int lua_get_endpoint(lua_State *L) {
+    LuaState state(L);
+    std::string host;
+    std::uint16_t port = 0;
+    mcp::Bridge::instance().get_endpoint(host, port);
+    state.push_string(host);
+    state.push_number(static_cast<double>(port));
+    return 2;
 }
 
 int lua_poll_command(lua_State *L) {
@@ -202,31 +284,6 @@ int lua_respond_screenshot(lua_State *L) {
     return 0;
 }
 
-std::string env_or(const char *name, std::string fallback) {
-    if (const char *value = std::getenv(name)) {
-        if (value[0] != '\0') {
-            return value;
-        }
-    }
-    return fallback;
-}
-
-std::uint16_t env_port_or(const char *name, std::uint16_t fallback) {
-    if (const char *value = std::getenv(name)) {
-        if (value[0] == '\0') {
-            return fallback;
-        }
-        try {
-            const int parsed = std::stoi(value);
-            if (parsed > 0 && parsed <= 65535) {
-                return static_cast<std::uint16_t>(parsed);
-            }
-        } catch (...) {
-        }
-    }
-    return fallback;
-}
-
 void register_mcp_library(LuaState &state) {
     state.new_table();
 
@@ -236,11 +293,17 @@ void register_mcp_library(LuaState &state) {
     state.push_function(lua_get_status);
     state.set_field(-2, "getStatus");
 
-    state.push_function(lua_shutdown);
-    state.set_field(-2, "shutdown");
+    state.push_function(lua_start);
+    state.set_field(-2, "start");
+
+    state.push_function(lua_stop);
+    state.set_field(-2, "stop");
 
     state.push_function(lua_running);
     state.set_field(-2, "isRunning");
+
+    state.push_function(lua_get_endpoint);
+    state.set_field(-2, "getEndpoint");
 
     state.push_function(lua_poll_command);
     state.set_field(-2, "pollCommand");
@@ -285,14 +348,10 @@ MCP_EXPORT int gmod13_open(lua_State *L) {
     mcp::Bridge::instance().clear_commands();
     mcp::Bridge::instance().fail_pending(mcp::kDefaultStatusMessage);
 
-    const std::string host = env_or("GM_MCP_HOST", std::string(mcp::kDefaultBindHost));
-    const std::uint16_t port = env_port_or("GM_MCP_PORT", mcp::kDefaultBindPort);
-    if (!mcp::Bridge::instance().start(host, port)) {
-        std::fprintf(stderr, "mcp: failed to start bridge on %s:%u\n", host.c_str(),
-                     static_cast<unsigned>(port));
-    }
-
     LuaState state(L);
+    // Detect realm at load; do not listen until the host calls mcp.start().
+    mcp::Bridge::instance().set_realm(realm_from_lua(state));
+
     register_mcp_library(state);
     return 1;
 }

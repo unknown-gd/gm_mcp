@@ -1,10 +1,42 @@
 import { describe, expect, test } from "bun:test";
-import { classifyBridgeError, validateExec } from "./server.ts";
+import {
+  bridgePortForRealm,
+  classifyBridgeError,
+  validateExec,
+} from "./server.ts";
+
+describe("bridgePortForRealm", () => {
+  test("defaults keep server and menu on distinct ports", () => {
+    delete process.env.GM_MCP_PORT;
+    delete process.env.GM_MCP_MENU_PORT;
+    delete process.env.GM_MCP_CLIENT_PORT;
+    expect(bridgePortForRealm("server")).toBe(17905);
+    expect(bridgePortForRealm("menu")).toBe(17906);
+    expect(bridgePortForRealm("client")).toBe(17907);
+    expect(bridgePortForRealm("server")).not.toBe(bridgePortForRealm("menu"));
+  });
+
+  test("honors realm-specific env overrides", () => {
+    process.env.GM_MCP_PORT = "18001";
+    process.env.GM_MCP_MENU_PORT = "18002";
+    process.env.GM_MCP_CLIENT_PORT = "18003";
+    expect(bridgePortForRealm("server")).toBe(18001);
+    expect(bridgePortForRealm("menu")).toBe(18002);
+    expect(bridgePortForRealm("client")).toBe(18003);
+    delete process.env.GM_MCP_PORT;
+    delete process.env.GM_MCP_MENU_PORT;
+    delete process.env.GM_MCP_CLIENT_PORT;
+  });
+});
 
 describe("validateExec", () => {
   test("accepts valid server and client executions", () => {
     expect(validateExec("print('ok')", "server", undefined, false)).toBeUndefined();
     expect(validateExec("print('ok')", "client", "all", false)).toBeUndefined();
+  });
+
+  test("accepts menu executions without a target", () => {
+    expect(validateExec("print('ok')", "menu", undefined, false)).toBeUndefined();
   });
 
   test("rejects empty Lua code", () => {

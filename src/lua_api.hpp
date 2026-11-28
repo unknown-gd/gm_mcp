@@ -19,6 +19,7 @@ struct LuaAPI {
     void (*lua_createtable)(lua_State *L, int narr, int nrec) = nullptr;
     void (*lua_settable)(lua_State *L, int index) = nullptr;
     void (*lua_setfield)(lua_State *L, int index, const char *key) = nullptr;
+    void (*lua_getfield)(lua_State *L, int index, const char *key) = nullptr;
     int (*lua_type)(lua_State *L, int index) = nullptr;
     int (*lua_toboolean)(lua_State *L, int index) = nullptr;
     double (*lua_tonumber)(lua_State *L, int index) = nullptr;

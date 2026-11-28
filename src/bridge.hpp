@@ -34,10 +34,16 @@ public:
     void stop();
     bool running() const;
 
+    // Last start() bind when listening; otherwise realm/env defaults.
+    void get_endpoint(std::string &host, std::uint16_t &port) const;
+
     // When non-empty, every TCP request must include a matching `token` field.
     // Empty disables auth (migration default). Also read from GM_MCP_TOKEN in start().
     void set_auth_token(std::string token);
     std::string auth_token() const;
+
+    void set_realm(Realm realm);
+    Realm realm() const;
 
     void set_status(bool connected, std::string message);
     void get_status(bool &connected, std::string &message) const;
@@ -105,6 +111,7 @@ private:
                                                    Command &out) const;
 
     mutable std::mutex status_mutex_;
+    Realm realm_ = Realm::Server;
     bool connected_ = false;
     std::string status_message_ = kDefaultStatusMessage;
 

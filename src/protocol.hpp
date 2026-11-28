@@ -9,6 +9,17 @@ namespace mcp {
 
 inline constexpr std::string_view kDefaultBindHost = "127.0.0.1";
 inline constexpr std::uint16_t kDefaultBindPort = 17905;
+inline constexpr std::uint16_t kDefaultMenuBindPort = 17906;
+inline constexpr std::uint16_t kDefaultClientBindPort = 17907;
+
+enum class Realm { Server, Menu, Client };
+
+const char *realm_name(Realm realm);
+std::uint16_t default_port_for_realm(Realm realm);
+// Realm-specific env: GM_MCP_PORT / GM_MCP_MENU_PORT / GM_MCP_CLIENT_PORT.
+std::uint16_t resolve_bind_port(Realm realm);
+// GMod Lua globals: MENU wins over CLIENT; else SERVER; else CLIENT; else Server.
+Realm detect_realm(bool menu, bool server, bool client);
 
 inline constexpr std::size_t kMaxLuaCodeBytes = 60 * 1024;
 inline constexpr std::size_t kMaxTargetBytes = 256;
@@ -52,7 +63,8 @@ std::optional<BridgeRequest> parse_request(std::string_view raw);
 
 std::string command_response(bool ok, std::string_view message);
 std::string error_response(std::string_view error, std::string_view message);
-std::string status_response(bool connected, std::string_view message);
+std::string status_response(bool connected, std::string_view message,
+                            Realm realm = Realm::Server);
 std::string exec_result_response(bool ok, std::string_view payload_or_error);
 std::string screenshot_header(bool ok, std::size_t size, std::string_view message = {});
 

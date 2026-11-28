@@ -49,6 +49,10 @@ struct LuaState {
 
     void set_field(int index, const char *key) const { lua_api().lua_setfield(L, index, key); }
 
+    void get_field(int index, const char *key) const { lua_api().lua_getfield(L, index, key); }
+
+    void get_global(const char *key) const { get_field(LUA_GLOBALSINDEX, key); }
+
     int type(int index) const { return lua_api().lua_type(L, index); }
 
     bool is_nil(int index) const { return type(index) == LUA_TNIL; }

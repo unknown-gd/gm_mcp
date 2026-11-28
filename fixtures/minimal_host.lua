@@ -6,6 +6,11 @@ if not SERVER then return end
 
 require("mcp")
 
+if not mcp.start() then
+    ErrorNoHalt("[gm_mcp] minimal host failed to start bridge\n")
+    return
+end
+
 mcp.setStatus(true, "minimal contract host")
 
 timer.Create("gm_mcp.minimal_host", 0.1, 0, function()

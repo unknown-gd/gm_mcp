@@ -66,56 +66,60 @@ set(GM_MCP_SOURCES
     src/lua_api.cpp
 )
 
-set(module_name "gmsv_mcp_${GM_MCP_PLATFORM_SUFFIX}")
-message(STATUS "mcp module: ${module_name}.dll (server-only)")
-
-add_library(mcp_module SHARED ${GM_MCP_SOURCES})
-
-target_include_directories(mcp_module PRIVATE src)
-target_link_libraries(mcp_module PRIVATE nlohmann_json::nlohmann_json)
-target_compile_definitions(mcp_module PRIVATE
-    "GM_MCP_TARGET_${GM_MCP_TARGET_RESOLVED}=1"
-    GM_MCP_SERVER=1
-)
-
-set_target_properties(mcp_module PROPERTIES
-    PREFIX ""
-    OUTPUT_NAME "${module_name}"
-    SUFFIX ".dll"
-)
-
-if(GM_MCP_IS_WINDOWS)
-    target_link_libraries(mcp_module PRIVATE ws2_32)
-    if(MSVC)
-        set_property(TARGET mcp_module PROPERTY
-            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    elseif(MINGW OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        target_link_options(mcp_module PRIVATE
-            -static-libgcc
-            -static-libstdc++
-            -static
-        )
-    endif()
-else()
-    set_target_properties(mcp_module PROPERTIES
-        CXX_VISIBILITY_PRESET hidden
-        VISIBILITY_INLINES_HIDDEN ON
+function(gm_mcp_add_module target_name output_name)
+    add_library(${target_name} SHARED ${GM_MCP_SOURCES})
+    target_include_directories(${target_name} PRIVATE src)
+    target_link_libraries(${target_name} PRIVATE nlohmann_json::nlohmann_json)
+    target_compile_definitions(${target_name} PRIVATE
+        "GM_MCP_TARGET_${GM_MCP_TARGET_RESOLVED}=1"
+        ${ARGN}
     )
-    target_link_libraries(mcp_module PRIVATE ${CMAKE_DL_LIBS} pthread)
-endif()
+    set_target_properties(${target_name} PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "${output_name}"
+        SUFFIX ".dll"
+    )
 
-if(NOT MSVC)
-    target_compile_options(mcp_module PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+    if(GM_MCP_IS_WINDOWS)
+        target_link_libraries(${target_name} PRIVATE ws2_32)
+        if(MSVC)
+            set_property(TARGET ${target_name} PROPERTY
+                MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        elseif(MINGW OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            target_link_options(${target_name} PRIVATE
+                -static-libgcc
+                -static-libstdc++
+                -static
+            )
+        endif()
+    else()
+        set_target_properties(${target_name} PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+        )
+        target_link_libraries(${target_name} PRIVATE ${CMAKE_DL_LIBS} pthread)
+    endif()
 
-if(gm_mcp_ipo_supported)
-    set_property(TARGET mcp_module PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
-endif()
+    if(NOT MSVC)
+        target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
 
-install(TARGETS mcp_module
-    RUNTIME DESTINATION lib
-    LIBRARY DESTINATION lib
-)
+    if(gm_mcp_ipo_supported)
+        set_property(TARGET ${target_name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    endif()
+
+    install(TARGETS ${target_name}
+        RUNTIME DESTINATION lib
+        LIBRARY DESTINATION lib
+    )
+endfunction()
+
+set(server_module_name "gmsv_mcp_${GM_MCP_PLATFORM_SUFFIX}")
+set(client_module_name "gmcl_mcp_${GM_MCP_PLATFORM_SUFFIX}")
+message(STATUS "mcp modules: ${server_module_name}.dll + ${client_module_name}.dll")
+
+gm_mcp_add_module(mcp_module "${server_module_name}" GM_MCP_SERVER=1)
+gm_mcp_add_module(mcp_client_module "${client_module_name}" GM_MCP_CLIENT=1)
 
 option(GM_MCP_BUILD_TESTS "Build protocol unit tests and bridge harness" ON)
 

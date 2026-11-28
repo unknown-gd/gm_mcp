@@ -45,10 +45,21 @@ void auto_complete_loop(mcp::Bridge &bridge) {
 
 } // namespace
 
+mcp::Realm parse_realm(const std::string &value) {
+    if (value == "menu") {
+        return mcp::Realm::Menu;
+    }
+    if (value == "client") {
+        return mcp::Realm::Client;
+    }
+    return mcp::Realm::Server;
+}
+
 int main(int argc, char **argv) {
     std::uint16_t port = 17915;
     bool auto_complete = true;
     std::string token;
+    mcp::Realm realm = mcp::Realm::Server;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -56,10 +67,14 @@ int main(int argc, char **argv) {
             port = static_cast<std::uint16_t>(std::stoi(argv[++i]));
         } else if (arg == "--token" && i + 1 < argc) {
             token = argv[++i];
+        } else if (arg == "--realm" && i + 1 < argc) {
+            realm = parse_realm(argv[++i]);
         } else if (arg == "--no-autocomplete") {
             auto_complete = false;
         } else if (arg == "--help") {
-            std::printf("Usage: bridge_harness [--port N] [--token SECRET] [--no-autocomplete]\n");
+            std::printf(
+                "Usage: bridge_harness [--port N] [--realm server|menu|client] "
+                "[--token SECRET] [--no-autocomplete]\n");
             return 0;
         }
     }
@@ -68,6 +83,7 @@ int main(int argc, char **argv) {
     std::signal(SIGTERM, on_signal);
 
     auto &bridge = mcp::Bridge::instance();
+    bridge.set_realm(realm);
     if (!token.empty()) {
         bridge.set_auth_token(token);
     }

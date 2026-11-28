@@ -6,13 +6,37 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 const BRIDGE_HOST = process.env.GM_MCP_HOST ?? "127.0.0.1";
-const BRIDGE_PORT = Number(process.env.GM_MCP_PORT ?? "17905");
 const BRIDGE_TOKEN = process.env.GM_MCP_TOKEN ?? "";
 const BRIDGE_REQUEST_TIMEOUT = 1_000;
 const BRIDGE_EXEC_RESULT_TIMEOUT = 11_000;
 const MAX_SCREENSHOT_BYTES = 1024 * 1024;
 const UNAVAILABLE = "GMod MCP is unavailable.";
 const UNAUTHORIZED = "Invalid or missing GM_MCP_TOKEN.";
+
+export type BridgeRealm = "server" | "menu" | "client";
+
+const DEFAULT_BRIDGE_PORTS: Record<BridgeRealm, number> = {
+  server: 17905,
+  menu: 17906,
+  client: 17907,
+};
+
+const BRIDGE_PORT_ENV: Record<BridgeRealm, string> = {
+  server: "GM_MCP_PORT",
+  menu: "GM_MCP_MENU_PORT",
+  client: "GM_MCP_CLIENT_PORT",
+};
+
+export function bridgePortForRealm(realm: BridgeRealm): number {
+  const raw = process.env[BRIDGE_PORT_ENV[realm]];
+  if (raw !== undefined && raw !== "") {
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) {
+      return parsed;
+    }
+  }
+  return DEFAULT_BRIDGE_PORTS[realm];
+}
 
 type JsonObject = Record<string, unknown>;
 
@@ -57,9 +81,16 @@ export function classifyBridgeError(cause: unknown): BridgeFailure {
   return { kind: "unavailable", message: UNAVAILABLE };
 }
 
-const exchange = (request: Buffer, timeout: number): Promise<Buffer> =>
+const exchange = (
+  request: Buffer,
+  timeout: number,
+  realm: BridgeRealm = "server",
+): Promise<Buffer> =>
   new Promise((resolve, reject) => {
-    const socket = createConnection({ host: BRIDGE_HOST, port: BRIDGE_PORT });
+    const socket = createConnection({
+      host: BRIDGE_HOST,
+      port: bridgePortForRealm(realm),
+    });
     const chunks: Buffer[] = [];
     let done = false;
 
@@ -104,10 +135,12 @@ const bridgeRequest = async (
   action: string,
   fields: JsonObject = {},
   timeout = BRIDGE_REQUEST_TIMEOUT,
+  realm: BridgeRealm = "server",
 ): Promise<JsonObject> => {
   const response = await exchange(
     Buffer.from(`${JSON.stringify(withToken({ action, ...fields }))}\n`),
     timeout,
+    realm,
   );
   const result = parseObject(response);
   throwIfUnauthorized(result);
@@ -118,6 +151,7 @@ const bridgeScreenshot = async (target: string): Promise<Buffer> => {
   const response = await exchange(
     Buffer.from(`${JSON.stringify(withToken({ action: "screenshot", target }))}\n`),
     12_000,
+    "server",
   );
 
   const lineEnd = response.indexOf(0x0a);
@@ -172,7 +206,7 @@ const runBridge = async <T>(
 
 export function validateExec(
   code: string,
-  state: "server" | "client",
+  state: "server" | "client" | "menu",
   target: string | undefined,
   returnResult: boolean,
 ): JsonObject | undefined {
@@ -184,7 +218,7 @@ export function validateExec(
         "target is required for client execution: player name, SteamID, SteamID64, or 'all'.",
     };
   }
-  if (state === "server" && target !== undefined) {
+  if ((state === "server" || state === "menu") && target !== undefined) {
     return { ok: false, message: "target is only valid for client execution." };
   }
   if (typeof returnResult !== "boolean") {
@@ -203,21 +237,36 @@ export function createServer() {
 
   mcp.registerTool(
     "gmod_status",
-    { description: "Report the current Garry's Mod connection status." },
-    async () =>
+    {
+      description:
+        "Report Garry's Mod bridge status for a realm (server, menu, or client).",
+      inputSchema: {
+        realm: z
+          .enum(["server", "menu", "client"])
+          .optional()
+          .default("server")
+          .describe("Which bridge to query; menu and server can be active together."),
+      },
+    },
+    async ({ realm }) =>
       runBridge(
         async () => {
-          const status = await bridgeRequest("status");
+          const status = await bridgeRequest("status", {}, BRIDGE_REQUEST_TIMEOUT, realm);
           if (typeof status.connected !== "boolean" || typeof status.message !== "string") {
             throw new Error("Invalid bridge response.");
           }
-          return { connected: status.connected, message: status.message };
+          return {
+            connected: status.connected,
+            message: status.message,
+            realm: typeof status.realm === "string" ? status.realm : realm,
+          };
         },
         (status) => status,
         (failure) => ({
           connected: false,
           error: failure.kind,
           message: failure.message,
+          realm,
         }),
       ),
   );
@@ -289,8 +338,8 @@ export function createServer() {
       inputSchema: {
         code: z.string().describe("Lua code to execute."),
         state: z
-          .enum(["server", "client"])
-          .describe("Execute on the server or on one client."),
+          .enum(["server", "client", "menu"])
+          .describe("Execute on the server, one client, or the menu realm."),
         target: z
           .string()
           .optional()
@@ -306,6 +355,7 @@ export function createServer() {
       const invalid = validateExec(code, state, target, return_result);
       if (invalid) return json(invalid, true);
 
+      const realm: BridgeRealm = state === "menu" ? "menu" : "server";
       const fields: JsonObject = { state, code };
       if (target !== undefined) fields.target = target;
       if (return_result) fields.return_result = true;
@@ -315,6 +365,7 @@ export function createServer() {
           "exec_lua_code",
           fields,
           return_result ? BRIDGE_EXEC_RESULT_TIMEOUT : BRIDGE_REQUEST_TIMEOUT,
+          realm,
         );
         if (typeof result.ok !== "boolean") {
           throw new Error("Invalid bridge response.");
