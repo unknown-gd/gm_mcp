@@ -69,7 +69,7 @@ Dreamwork also exposes `mcp.returnResult(...)` for waiting execs (not part of th
 
 Auth is optional during migration: unset token keeps old clients working. Set the same `GM_MCP_TOKEN` in the game process and the Bun MCP server when locking down localhost.
 
-Each binary detects its Lua realm at `gmod13_open` (`MENU` / `SERVER` / `CLIENT`). Listening starts only when the host calls `mcp.start()`, which binds the realm’s port so **menu and server can stay active together** on a listen server.
+Each binary detects its Lua realm at `gmod13_open` (`MENU_DLL` / `SERVER` / `CLIENT`). Listening starts only when the host calls `mcp.start()`, which binds the realm’s port so **menu and server can stay active together** on a listen server.
 
 Copy matching modules into `garrysmod/lua/bin`:
 

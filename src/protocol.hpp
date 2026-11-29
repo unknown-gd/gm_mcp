@@ -18,7 +18,7 @@ const char *realm_name(Realm realm);
 std::uint16_t default_port_for_realm(Realm realm);
 // Realm-specific env: GM_MCP_PORT / GM_MCP_MENU_PORT / GM_MCP_CLIENT_PORT.
 std::uint16_t resolve_bind_port(Realm realm);
-// GMod Lua globals: MENU wins over CLIENT; else SERVER; else CLIENT; else Server.
+// GMod Lua globals: MENU_DLL wins over CLIENT; else SERVER; else CLIENT; else Server.
 Realm detect_realm(bool menu, bool server, bool client);
 
 inline constexpr std::size_t kMaxLuaCodeBytes = 60 * 1024;

@@ -77,10 +77,10 @@ int main() {
 
     {
         using mcp::Realm;
-        // MENU wins over CLIENT (menu state sets both in GMod).
+        // MENU_DLL wins over CLIENT (menu state sets both in GMod).
         expect_true(mcp::detect_realm(/*menu=*/true, /*server=*/false, /*client=*/true) ==
-                        Realm::Menu,
-                    "detect menu when MENU");
+                    Realm::Menu,
+                    "detect menu when MENU_DLL");
         expect_true(mcp::detect_realm(false, true, false) == Realm::Server,
                     "detect server when SERVER");
         expect_true(mcp::detect_realm(false, false, true) == Realm::Client,

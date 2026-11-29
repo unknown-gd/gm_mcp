@@ -130,7 +130,8 @@ bool read_global_bool(LuaState &state, const char *name) {
 }
 
 mcp::Realm realm_from_lua(LuaState &state) {
-    return mcp::detect_realm(read_global_bool(state, "MENU"),
+    // GMod exposes MENU_DLL in the menu state (not MENU); CLIENT is also true there.
+    return mcp::detect_realm(read_global_bool(state, "MENU_DLL"),
                              read_global_bool(state, "SERVER"),
                              read_global_bool(state, "CLIENT"));
 }
